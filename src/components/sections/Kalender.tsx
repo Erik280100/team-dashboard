@@ -9,7 +9,7 @@ import { CalendarCheck, GraduationCap, Presentation } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/select"
 import {
-  DARK_CARD, DARK_INPUT, DARK_OPTION, DARK_SELECT, KpiTile, MintBar, PresenceToggle, SectionHero,
+  DARK_CARD, DARK_INPUT, DARK_OPTION, DARK_SELECT, KpiTile, MintBar, PillTabs, PresenceToggle, SectionHero,
 } from "@/components/ui/dark"
 import { initials } from "@/lib/calc/format"
 import type { RosterEntry } from "@/lib/calc/struktur"
@@ -19,6 +19,9 @@ import { useConfirm } from "@/hooks/useConfirm"
 import { cn } from "@/lib/utils"
 
 type AttendanceSort = "name" | "struktur"
+type AttendanceScope = "alle" | "team"
+
+const SCOPE_KEY = "finova_attendance_scope"
 
 function AttendanceToggle({
   label, present, reason, onToggle, onReasonChange,
@@ -47,7 +50,8 @@ function AttendanceToggle({
 }
 
 export function Kalender({
-  employeeRoster,
+  employeeRoster: fullRoster,
+  teamRoster,
   attendance,
   setAttendanceEntry,
   resetAttendance,
@@ -55,9 +59,12 @@ export function Kalender({
 }: {
   /** Roster aus dem Strukturbaum (Personen mit Status „Kommt vielleicht" bereits ausgeblendet, Reihenfolge = Struktur). */
   employeeRoster: RosterEntry[]
+  /** Nur für Admins mit eigenem Knoten: man selbst und alle direkt/indirekt darunter. Gesetzt = Umschalter sichtbar. */
+  teamRoster?: RosterEntry[]
   attendance: Record<string, AttendanceEntry>
   setAttendanceEntry: (name: string, patch: Partial<AttendanceEntry>) => void
-  resetAttendance: () => void
+  /** Ohne Namen: alle sichtbaren Mitarbeiter. */
+  resetAttendance: (names?: string[]) => void
   /** Reset-Button nur für eingeloggte Nutzer sichtbar. */
   isEditor: boolean
 }) {
@@ -65,6 +72,16 @@ export function Kalender({
   const confirm = useConfirm()
 
   const [filter, setFilter] = useState("")
+
+  const [scope, setScope] = useState<AttendanceScope>(() => {
+    try { return localStorage.getItem(SCOPE_KEY) === "team" ? "team" : "alle" } catch { return "alle" }
+  })
+  function changeScope(next: AttendanceScope) {
+    setScope(next)
+    try { localStorage.setItem(SCOPE_KEY, next) } catch { /* nur Komfort */ }
+  }
+  const teamOnly = !!teamRoster && scope === "team"
+  const employeeRoster = teamOnly ? teamRoster : fullRoster
 
   const sortedRoster = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -91,9 +108,13 @@ export function Kalender({
   const pctOfTotal = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0)
 
   async function onResetAttendance() {
-    const ok = await confirm("Wirklich alle auf „nicht anwesend“ zurücksetzen?")
+    const ok = await confirm(
+      teamOnly
+        ? "Wirklich alle aus deinem Team auf „nicht anwesend“ zurücksetzen?"
+        : "Wirklich alle auf „nicht anwesend“ zurücksetzen?"
+    )
     if (!ok) return
-    resetAttendance()
+    resetAttendance(teamOnly ? employeeRoster.map((r) => r.name) : undefined)
   }
 
   return (
@@ -105,6 +126,16 @@ export function Kalender({
         description="Jede·r kann hier selbst an-/abhaken. Bei Abwesenheit bitte kurz den Absagegrund eintragen. Personen mit Status „Kommt vielleicht“ werden hier nicht angezeigt."
         actions={
           <>
+            {teamRoster && (
+              <PillTabs
+                tabs={[
+                  { id: "alle" as const, label: "Alle" },
+                  { id: "team" as const, label: "Mein Team" },
+                ]}
+                value={scope}
+                onChange={changeScope}
+              />
+            )}
             <input
               type="search"
               value={filter}

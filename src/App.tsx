@@ -299,6 +299,12 @@ function AppShell({ auth }: { auth: UseAuthResult }) {
   // live, unabhängig vom Archiv-Modus (Rechner/Kalender sind keine Archiv-Sektionen).
   const roster = useMemo(() => sbRoster(scopedTree), [scopedTree])
 
+  // Anwesenheitsliste: Admins mit eigenem Knoten können zwischen allen und dem eigenen Team umschalten.
+  const attendanceTeamRoster = useMemo(
+    () => (auth.isAdmin && auth.employeeId ? sbRoster(sbScopedTree(orgChart.tree, auth.employeeId)) : undefined),
+    [auth.isAdmin, auth.employeeId, orgChart.tree]
+  )
+
   // Dashboard-Ausschnitt: ganzer Baum bzw. nur der eigene Teilbaum ("Mein Team").
   const dashTree = useMemo(
     () => (teamScope ? sbScopedTree(view.orgTree, auth.employeeId) : view.orgTree),
@@ -661,6 +667,7 @@ function AppShell({ auth }: { auth: UseAuthResult }) {
               {section === id && id === "kalender" && (
                 <Kalender
                   employeeRoster={roster}
+                  teamRoster={attendanceTeamRoster}
                   attendance={attendance.attendance}
                   setAttendanceEntry={attendance.setAttendanceEntry}
                   resetAttendance={attendance.resetAttendance}

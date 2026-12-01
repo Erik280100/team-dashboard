@@ -30,7 +30,7 @@ export function getAttendanceEntry(
 export interface UseAttendanceDocResult {
   attendance: Record<string, AttendanceEntry>
   setAttendanceEntry: (name: string, patch: Partial<AttendanceEntry>) => void
-  resetAttendance: () => void
+  resetAttendance: (names?: string[]) => void
   /** Namen, deren Anwesenheit nicht gelesen werden konnte (fehlende Berechtigung o. Ä.). */
   readErrors: string[]
 }
@@ -86,18 +86,20 @@ export function useAttendanceDoc(employeesIn: readonly EmployeeMeta[] = []): Use
     }
   }, [])
 
-  /** Setzt bei allen sichtbaren Mitarbeitern alle Anwesenheiten (Seminar, Training Fr/Sa, Monatsauftakt) auf „nicht anwesend“. */
-  const resetAttendance = useCallback(() => {
+  /** Setzt bei allen sichtbaren Mitarbeitern (bzw. nur bei den übergebenen Namen) alle Anwesenheiten (Seminar, Training Fr/Sa, Monatsauftakt) auf „nicht anwesend“. */
+  const resetAttendance = useCallback((names?: string[]) => {
     const absent: AttendanceEntry = {
       seminar: false, seminarReason: "",
       trainingFr: false, trainingFrReason: "",
       trainingSa: false, trainingSaReason: "",
       monatsauftakt: false, monatsauftaktReason: "",
     }
-    const next: Record<string, AttendanceEntry> = {}
-    for (const e of employeesRef.current) next[e.name] = { ...absent }
+    const only = names && new Set(names.map((n) => n.trim().toLowerCase()))
+    const targets = employeesRef.current.filter((e) => !only || only.has(e.name.trim().toLowerCase()))
+    const next: Record<string, AttendanceEntry> = { ...latest.current }
+    for (const e of targets) next[e.name] = { ...absent }
     setAttendance(next)
-    for (const e of employeesRef.current) {
+    for (const e of targets) {
       writeEmployeeSubDoc(e.id, "attendance", "current", { ...absent }).catch((err) =>
         console.warn("Anwesenheit: Cloud-Speichern fehlgeschlagen", err)
       )
