@@ -245,7 +245,7 @@ export const EH_ITEMS: EhItem[] = [
     hasG: true,
     gLabel: "Provision",
     gUnit: "Prozent",
-    gDefault: 3,
+    gDefault: 6,
     jLabel: "Verkaufshöhe gesamt (€)",
     calc: (g, j) => (j * (g / 100)) / 10.5,
   },
