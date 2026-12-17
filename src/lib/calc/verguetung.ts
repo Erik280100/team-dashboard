@@ -5,15 +5,13 @@
 // (Differenzvergütung), analog zur Logik im Umdrehrechner (umdreh.ts), aber
 // über beliebig viele Führungsebenen kaskadierend statt nur Berater→FK.
 //
-// Kernregel bei Gleichstand zweier Führungskräfte auf derselben Stufe (mit dem
-// Nutzer abgestimmt): NUR die obere der beiden gleichrangigen Führungskräfte
-// bekommt einen Bonus von 0,50 €/EH — die untere (die den Satz bereits über
-// eine echte Differenz oder als Produzent erreicht hat) bekommt nichts on top.
-// Dieser Bonus ist ein reiner Zuschlag, kein Abzug von einer höheren Ebene: die
-// Differenzbeträge selbst bleiben immer exakt Satz-oben minus Satz-unten.
-// Pro erreichter Satzstufe (Kette-Plateau) ist höchstens 1x ein Gleichstand-
-// Bonus möglich — eine dritte gleichrangige Person auf derselben Stufe bekommt
-// nichts mehr, erst eine echte höhere Stufe eröffnet wieder eine neue Chance.
+// Direkter Parallelstand (gilt für alle Führungsstufen): Steht die nächste
+// Führungskraft über einer Person auf demselben Satz, bekommt die obere der
+// beiden einen Gleichstand-Bonus je Einheit (TIE_BONUS, je Karriereplan). Der Bonus wird der nächsthöheren Führungskraft
+// von deren Differenz abgezogen (reicht die nicht, der Rest bei der darüber).
+// Gibt es in der Kette niemanden darüber (nicht angelegt), wird der Bonus
+// trotzdem bezahlt. Pro Satzstufe (Kette-Plateau) ist höchstens 1x ein Bonus
+// möglich — eine dritte gleichrangige Person bekommt nichts mehr.
 //
 // Wichtig: Differenzvergütung läuft ausschließlich entlang der eigenen
 // Vorgesetztenkette (MergedRow.managerName) des Produzenten — Führungskräfte in
@@ -178,6 +176,15 @@ function emptyEarnings(name: string): EmployeeEarnings {
 // vorkommen, da Bäume kreisfrei sind — trotzdem defensiv abgesichert).
 const MAX_CHAIN_DEPTH = 64
 
+/** Gleichstand-Bonus je Einheit in Euro. */
+const TIE_BONUS: Record<PlanId, number> = {
+  insurance: 0.5,
+  investment: 0.5,
+  investmentVb: 0.2, // Tarif mit Abwickler
+  credit: 0.2,
+  realestate: 0.1,
+}
+
 /**
  * Berechnet für jede Person in `merged` die Vergütung je Karriereplan: eigene
  * Produktion zum eigenen Stufensatz, plus Differenzvergütung entlang der
@@ -282,6 +289,16 @@ export function computeEarnings(
         // ein Bonus möglich ist.
         let c = producerRate
         let tieUsedAtLevel = false
+        // Satz der Führungskraft (bzw. des Produzenten) direkt darunter: Bonus nur bei direktem Parallelstand.
+        let belowRate = producerRate
+        // Ausbezahlter Bonus, der noch von der nächsten Differenz darüber abzuziehen ist.
+        let openBonus = 0
+        const tieBonus = TIE_BONUS[planId]
+        const creditDiff = (name: string, rate: number) => {
+          const deduct = Math.min(openBonus, rate - c)
+          openBonus -= deduct
+          credit(name, planId, "differenz", chainUnits, rate - c - deduct, fromName)
+        }
         // Wer in der Anzeige als "Von" erscheint: das direkte Unterbau-Kind auf
         // dem Weg zur jeweils gutgeschriebenen Führungskraft, nicht der ganz
         // unten stehende Ursprungs-Produzent — Produktion, die tiefer im
@@ -306,16 +323,18 @@ export function computeEarnings(
           if (isLeadRole(manager.role) && !skipManager) {
             const rA = sbGetPlanRate(planRates, planStageOf(manager, planId), planId)
             if (rA > c) {
-              credit(manager.name, planId, "differenz", chainUnits, rA - c, fromName)
+              creditDiff(manager.name, rA)
               c = rA
               tieUsedAtLevel = false
-            } else if (rA > 0 && rA === c && !tieUsedAtLevel) {
+            } else if (rA > 0 && rA === c && rA === belowRate && !tieUsedAtLevel) {
               // Nur die obere Seite des Gleichstands bekommt den Bonus — die
               // untere (Produzent oder bereits per Differenz bezahlte Führungs-
               // kraft) hat ihren Anteil schon erhalten.
-              credit(manager.name, planId, "gleichstand", chainUnits, 0.5, fromName)
+              credit(manager.name, planId, "gleichstand", chainUnits, tieBonus, fromName)
+              openBonus += tieBonus
               tieUsedAtLevel = true
             }
+            belowRate = rA
           }
           if (isLeadRole(manager.role) && !skipManager) fromName = manager.name
           managerName = manager.managerName
@@ -325,7 +344,7 @@ export function computeEarnings(
           const abw = byName.get(abwickler)
           const rAbw = abw ? sbGetPlanRate(planRates, planStageOf(abw, planId), planId) : 0
           if (abw && abw.name !== producer.name && rAbw > c) {
-            credit(abw.name, planId, "differenz", chainUnits, rAbw - c, fromName)
+            creditDiff(abw.name, rAbw)
           }
         }
       }

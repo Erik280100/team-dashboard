@@ -185,7 +185,7 @@ export const DEFAULT_PLAN_RATES: Record<PlanId, Record<string, number>> = {
   credit: {
     Direktor: 4,
     Regionalleiter: 4,
-    Geschäftsstellenleiter: 3,
+    Geschäftsstellenleiter: 3.5,
     Teamleiter: 3,
     FT4: 2.5,
     FT3: 2.5,

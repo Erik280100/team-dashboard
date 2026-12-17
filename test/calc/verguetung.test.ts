@@ -84,7 +84,7 @@ describe("computeEarnings: Kaskade ohne Gleichstand", () => {
 })
 
 describe("computeEarnings: Gleichstand zweier Geschäftsstellenleiter", () => {
-  it("GSL A (unten) produziert selbst: keine Differenz auf sich selbst, GSL B (gleicher Satz) bekommt den Gleichstand-Bonus, Direktor die Differenz darüber", () => {
+  it("GSL A (unten) produziert selbst: keine Differenz auf sich selbst, GSL B (gleicher Satz) bekommt den Gleichstand-Bonus, der dem Direktor abgezogen wird", () => {
     const merged: MergedRow[] = [
       row("Direktor", "Direktor", null),
       row("GSL B", "Geschäftsstellenleiter", "Direktor"),
@@ -92,8 +92,8 @@ describe("computeEarnings: Gleichstand zweier Geschäftsstellenleiter", () => {
     ]
     const e = computeEarnings(merged, RATES)
     expect(insuranceOf(e, "GSL A").total).toBeCloseTo(5.5) // nur Eigenproduktion, keine Differenz/Gleichstand auf sich selbst
-    expect(insuranceOf(e, "GSL B").total).toBeCloseTo(0.5) // Gleichstand-Bonus (obere Seite), nicht abgezogen von Direktor
-    expect(insuranceOf(e, "Direktor").total).toBeCloseTo(2.5) // 8 - 5,5, unabhängig vom Gleichstand-Bonus
+    expect(insuranceOf(e, "GSL B").total).toBeCloseTo(0.5) // Gleichstand-Bonus (obere Seite)
+    expect(insuranceOf(e, "Direktor").total).toBeCloseTo(2) // 8 - 5,5 - 0,5 Bonus
   })
 
   it("ein FT2 unter GSL A produziert: GSL A bekommt nur die reine Differenz, GSL B den Gleichstand-Bonus obendrauf", () => {
@@ -107,7 +107,7 @@ describe("computeEarnings: Gleichstand zweier Geschäftsstellenleiter", () => {
     expect(insuranceOf(e, "FT2").total).toBeCloseTo(2)
     expect(insuranceOf(e, "GSL A").total).toBeCloseTo(3.5) // 5,5 - 2, keine zusätzliche Gleichstand-Gutschrift (untere Seite)
     expect(insuranceOf(e, "GSL B").total).toBeCloseTo(0.5) // Gleichstand-Bonus (obere Seite)
-    expect(insuranceOf(e, "Direktor").total).toBeCloseTo(2.5) // 8 - 5,5, unabhängig vom Gleichstand-Bonus
+    expect(insuranceOf(e, "Direktor").total).toBeCloseTo(2) // 8 - 5,5 - 0,5 Bonus
   })
 })
 
@@ -139,7 +139,7 @@ describe("computeEarnings: zwei getrennte Gleichstand-Boni auf verschiedenen Stu
     expect(insuranceOf(e, "FT2").own).toBeCloseTo(2)
     expect(insuranceOf(e, "TL A").diff).toBeCloseTo(2) // reine Differenz 4 - 2, kein Bonus (untere Seite des TL-Gleichstands)
     expect(insuranceOf(e, "TL B").diff).toBeCloseTo(0.5) // Gleichstand-Bonus (obere Seite)
-    expect(insuranceOf(e, "GSL").diff).toBeCloseTo(1.5) // reine Differenz 5,5 - 4
+    expect(insuranceOf(e, "GSL").diff).toBeCloseTo(1) // 5,5 - 4 - 0,5 Bonus
     expect(insuranceOf(e, "Direktor").diff).toBeCloseTo(2.5) // 8 - 5,5
   })
 })
@@ -290,12 +290,57 @@ describe("VB-Abwickler-Zuweisung (investmentVb)", () => {
   it("ohne Zuweisung läuft die Kette wie bisher (Sandro, dann Georg)", () => {
     const m = computeEarnings(mk(), rates)
     expect(m.get("Sandro Test")!.diff.investmentVb.amount).toBe(50)
-    expect(m.get("Georg Kögerl")!.diff.investmentVb.amount).toBe(5) // nur Gleichstand-Bonus
+    expect(m.get("Georg Kögerl")!.diff.investmentVb.amount).toBe(2) // nur Gleichstand-Bonus: 10 × 0,20 (Tarif mit Abwickler)
   })
 
   it("zugewiesener Abwickler bekommt die Differenz, der andere nichts", () => {
     const m = computeEarnings(mk({ "Georg Kögerl": 10 }), rates)
     expect(m.get("Georg Kögerl")!.diff.investmentVb.amount).toBe(50)
     expect(m.get("Sandro Test")!.diff.investmentVb.amount).toBe(0)
+  })
+})
+
+describe("Gleichstand-Bonus: Abzug und direkter Parallelstand", () => {
+  it("investmentVb: 0,20 € Bonus, abgezogen von der Führungskraft darüber", () => {
+    const e = computeEarnings([
+      row("Direktor", "Direktor", null),
+      row("GSL B", "Geschäftsstellenleiter", "Direktor"),
+      row("GSL A", "Geschäftsstellenleiter", "GSL B", { investmentVb: 10 }),
+    ], RATES)
+    expect(e.get("GSL B")!.diff.investmentVb.amount).toBeCloseTo(2) // 10 × 0,20
+    expect(e.get("Direktor")!.diff.investmentVb.amount).toBeCloseTo(18) // 10 × (6,5 - 4,5 - 0,2)
+  })
+
+  it("credit: 0,20 € Bonus", () => {
+    const e = computeEarnings([
+      row("Direktor", "Direktor", null),
+      row("GSL", "Geschäftsstellenleiter", "Direktor"),
+      row("GSL A", "Geschäftsstellenleiter", "GSL", { credit: 10 }),
+    ], RATES)
+    expect(e.get("GSL")!.diff.credit.amount).toBeCloseTo(2) // 10 × 0,20
+    expect(e.get("Direktor")!.diff.credit.amount).toBeCloseTo(3) // 10 × (4 - 3,5 - 0,2)
+  })
+
+  it("reicht die Differenz darüber nicht, wird der Rest bei der nächsten abgezogen", () => {
+    const e = computeEarnings([
+      row("Direktor", "Direktor", null),
+      row("RL", "Regionalleiter", "Direktor"),
+      row("GSL B", "Geschäftsstellenleiter", "RL"),
+      row("GSL A", "Geschäftsstellenleiter", "GSL B", { realestate: 1 }),
+    ], { ...RATES, realestate: { ...RATES.realestate, Regionalleiter: 2.05 } })
+    expect(e.get("GSL B")!.diff.realestate.amount).toBeCloseTo(0.1)
+    expect(e.get("RL")!.diff.realestate.amount).toBe(0) // 2,05 - 2 = 0,05 voll abgezogen
+    expect(e.get("Direktor")!.diff.realestate.amount).toBeCloseTo(0.4) // 2,5 - 2,05 - 0,05 Rest
+  })
+
+  it("kein Bonus, wenn eine niedrigere Führungskraft dazwischen steht", () => {
+    const e = computeEarnings([
+      row("Direktor", "Direktor", null),
+      row("GSL B", "Geschäftsstellenleiter", "Direktor"),
+      row("TL", "Teamleiter", "GSL B"),
+      row("GSL A", "Geschäftsstellenleiter", "TL", { insurance: 1 }),
+    ], RATES)
+    expect(insuranceOf(e, "GSL B").total).toBe(0)
+    expect(insuranceOf(e, "Direktor").total).toBeCloseTo(2.5)
   })
 })
