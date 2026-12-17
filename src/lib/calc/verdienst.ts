@@ -21,7 +21,7 @@ export function aggregateYearEarnings(months: readonly MonthEarningsInput[], yea
   for (const m of months) {
     if (!m.month.startsWith(`${year}-`)) continue
     const merged = mergeRosterWithRows(sbRoster(m.tree), m.rows)
-    computeEarnings(merged, m.planRates).forEach((e, name) => {
+    computeEarnings(merged, m.planRates, m.month).forEach((e, name) => {
       out.set(name, (out.get(name) ?? 0) + e.total)
     })
   }

@@ -34,6 +34,7 @@ export function resetRowsForNewMonth(rows: EmployeeRow[]): EmployeeRow[] {
       next.ehByPlan = ehByPlan
     }
     if (r.vbByAbwickler) next.vbByAbwickler = {}
+    if (r.creditByAbwickler) next.creditByAbwickler = {}
     return next
   })
 }
@@ -137,7 +138,7 @@ export function monthTotals(
   const roster = sbRoster(tree)
   const merged = mergeRosterWithRows(roster, rows)
   const totals = teamTotals(merged)
-  const earnings = computeEarnings(merged, planRates)
+  const earnings = computeEarnings(merged, planRates, monthKeyOf(teamGoal))
   const totalEur = [...earnings.values()].reduce((s, e) => s + e.total, 0)
 
   const ehByPlan = {} as Record<PlanId, number>

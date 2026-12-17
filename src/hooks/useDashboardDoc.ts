@@ -33,7 +33,7 @@ export interface UseDashboardDocResult {
   saveRows: (next: EmployeeRow[]) => void
   /** Einheiten (EH-Rechner) additiv auf einen Mitarbeiter buchen. In der Cloud wird atomar hochgezählt
    * (increment): gleichzeitige Buchungen mehrerer Personen auf dieselbe Person gehen nicht verloren. */
-  bookUnits: (name: string, delta: Record<PlanId, number>, abwickler?: string) => void
+  bookUnits: (name: string, delta: Record<PlanId, number>, abwickler?: string, creditAbwickler?: string) => void
   /** teamGoal ersetzen (nur Admin; sonst wirkungslos). */
   saveGoal: (next: TeamGoal) => void
   /** rows+teamGoal+history in einem Zug ersetzen — Monatsabschluss-Reset (nur Admin). */
@@ -142,16 +142,16 @@ export function useDashboardDoc(account: AccountInfo): UseDashboardDocResult {
     }
   }, [isAdmin, pushGoal, writeRows])
 
-  const bookUnits = useCallback((name: string, delta: Record<PlanId, number>, abwickler?: string) => {
+  const bookUnits = useCallback((name: string, delta: Record<PlanId, number>, abwickler?: string, creditAbwickler?: string) => {
     const cur = latest.current
     const key = name.trim().toLowerCase()
     const idx = cur.rows.findIndex((r) => r.name.trim().toLowerCase() === key)
     const row = idx >= 0 ? cur.rows[idx] : newRowFor(name)
-    const nextRows = idx >= 0 ? cur.rows.map((r, i) => (i === idx ? applyUnitDelta(r, delta, abwickler) : r)) : [...cur.rows, applyUnitDelta(row, delta, abwickler)]
+    const nextRows = idx >= 0 ? cur.rows.map((r, i) => (i === idx ? applyUnitDelta(r, delta, abwickler, creditAbwickler) : r)) : [...cur.rows, applyUnitDelta(row, delta, abwickler, creditAbwickler)]
     const id = idByName(cur.employees).get(key)
     const ref = id ? employeeDocRef(id) : null
     if (!ref) { console.warn(`Einheiten buchen: kein Mitarbeiter-Dokument für "${name}"`); return }
-    const { increments, absolute } = unitBookingOps(row, delta, abwickler)
+    const { increments, absolute } = unitBookingOps(row, delta, abwickler, creditAbwickler)
     const args: unknown[] = []
     for (const [k, v] of Object.entries(absolute)) args.push(k, v)
     for (const inc of increments) args.push(new FieldPath(...inc.path), increment(inc.by))

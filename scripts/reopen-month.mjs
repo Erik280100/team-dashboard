@@ -78,6 +78,7 @@ for (const s of snapEmps.docs) {
   }
   if (a.ehByPlan || c.ehByPlan) data.ehByPlan = addMaps(a.ehByPlan, c.ehByPlan)
   if (a.vbByAbwickler || c.vbByAbwickler) data.vbByAbwickler = addMaps(a.vbByAbwickler, c.vbByAbwickler)
+  if (a.creditByAbwickler || c.creditByAbwickler) data.creditByAbwickler = addMaps(a.creditByAbwickler, c.creditByAbwickler)
   empWrites.push({ ref: cur.ref, data, name: a.name, before: { ist: c.ist, bonus: c.bonus, ehByPlan: c.ehByPlan } })
 }
 

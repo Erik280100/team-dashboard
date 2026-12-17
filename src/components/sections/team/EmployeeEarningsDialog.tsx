@@ -22,6 +22,7 @@ const KIND_LABEL: Record<string, string> = {
   eigen: "Eigenproduktion",
   differenz: "Differenz",
   gleichstand: "Gleichstand",
+  abwicklung: "Abwicklung",
 }
 
 function draftFromEarnings(earnings: EmployeeEarnings): Record<PlanId, string> {
@@ -134,7 +135,7 @@ export function EmployeeEarningsDialog({
 
           <div>
             <h4 className="mb-2 text-xs font-semibold text-muted-foreground">
-              Differenzvergütung (aus dem eigenen Unterbaum)
+              Differenz- und Abwicklervergütung
             </h4>
             {earnings.diffTotal <= 0 ? (
               <p className="text-sm text-muted-foreground">Keine Differenzvergütung in diesem Zeitraum.</p>

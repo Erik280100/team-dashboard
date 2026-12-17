@@ -60,7 +60,7 @@ export function EhRechner({
   defaultEmployee?: string
   /** Steuert nur die Buchen-Sektion — jeder Besucher darf hier auf sich buchen. */
   canBook: boolean
-  onApplyUnits: (name: string, units: Record<PlanId, number>, abwickler?: string, sales?: UmsatzDraft[]) => void
+  onApplyUnits: (name: string, units: Record<PlanId, number>, abwickler?: string, sales?: UmsatzDraft[], creditAbwickler?: string) => void
 }) {
   const [g, setG] = useState(defaultG)
   const [j, setJ] = useState(defaultJ)
@@ -68,6 +68,7 @@ export function EhRechner({
   const [selectedName, setSelectedName] = useState("")
   const [bookingOpen, setBookingOpen] = useState(false)
   const [abwickler, setAbwickler] = useState("")
+  const [creditAbwickler, setCreditAbwickler] = useState<string | null>(null) // null = Standard, "" = ohne
   const [kunde, setKunde] = useState("")
   const [lastBooked, setLastBooked] = useState<string | null>(null)
   const confirm = useConfirm()
@@ -85,6 +86,10 @@ export function EhRechner({
   const abwicklerOptions = matched.length > 0 ? matched : [...abwicklerCandidates].sort((a, b) => a.name.localeCompare(b.name, "de"))
   const needsAbwickler = bookedUnits.investmentVb > 0 && abwicklerOptions.length > 0
   const chosenAbwickler = abwicklerOptions.find((a) => a.name === abwickler) ?? abwicklerOptions[0] ?? null
+
+  const needsCreditAbwickler = bookedUnits.credit > 0 && abwicklerOptions.length > 0
+  const chosenCreditAbwickler = creditAbwickler === "" ? null
+    : abwicklerOptions.find((a) => a.name === creditAbwickler) ?? abwicklerOptions[0] ?? null
 
   /** Mitarbeiter wählen: Multiplikatoren auf die Stufensätze seiner Karrierestufe setzen (danach änderbar). */
   function selectEmployee(name: string) {
@@ -114,7 +119,7 @@ export function EhRechner({
 
   function onConfirmBooking() {
     if (!selectedEmployee) return
-    onApplyUnits(selectedEmployee.name, bookedUnits, needsAbwickler ? chosenAbwickler?.name : undefined, sales)
+    onApplyUnits(selectedEmployee.name, bookedUnits, needsAbwickler ? chosenAbwickler?.name : undefined, sales, needsCreditAbwickler ? chosenCreditAbwickler?.name : undefined)
     setLastBooked(selectedEmployee.name)
     setKunde("")
     setBookingOpen(false)
@@ -263,9 +268,24 @@ export function EhRechner({
                 >
                   {abwicklerOptions.map((a) => (
                     <option key={a.name} value={a.name} className={DARK_OPTION}>
-                      Abwickler: {a.name}
+                      {needsCreditAbwickler ? "Abwickler Invest" : "Abwickler"}: {a.name}
                     </option>
                   ))}
+                </Select>
+              )}
+              {needsCreditAbwickler && (
+                <Select
+                  aria-label="Abwickler Credit wählen"
+                  value={chosenCreditAbwickler?.name ?? ""}
+                  onChange={(e) => setCreditAbwickler(e.target.value)}
+                  className={cn("w-56", DARK_SELECT)}
+                >
+                  {abwicklerOptions.map((a) => (
+                    <option key={a.name} value={a.name} className={DARK_OPTION}>
+                      Abwickler Credit: {a.name}
+                    </option>
+                  ))}
+                  <option value="" className={DARK_OPTION}>Credit ohne Abwickler</option>
                 </Select>
               )}
               <Button
@@ -302,7 +322,12 @@ export function EhRechner({
             </DialogHeader>
             {needsAbwickler && chosenAbwickler && (
               <p className="text-sm">
-                Abwickler: <strong>{chosenAbwickler.name}</strong> (erhält die Differenz bei „Investment (mit VB)“)
+                Abwickler: <strong>{chosenAbwickler.name}</strong> (Abwicklervergütung für „Investment (mit VB)“)
+              </p>
+            )}
+            {needsCreditAbwickler && (
+              <p className="text-sm">
+                Abwickler Credit: <strong>{chosenCreditAbwickler?.name ?? "ohne"}</strong>
               </p>
             )}
             {sales.length > 0 && (

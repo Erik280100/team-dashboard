@@ -160,7 +160,7 @@ export function Team({
   }, [merged, search, filter, sort, managerNames, directOnly, managerFilter])
   const wp = monthWeekProgress(teamGoal, now ?? new Date())
   const totals = teamTotals(list)
-  const earnings = useMemo(() => computeEarnings(merged, orgPlanRates), [merged, orgPlanRates])
+  const earnings = useMemo(() => computeEarnings(merged, orgPlanRates, monthKeyOf(teamGoal)), [merged, orgPlanRates, teamGoal])
   const grandTotalEur = useMemo(
     () => list.reduce((s, r) => {
       const e = earnings.get(r.name)

@@ -70,21 +70,36 @@ export function withUnitsAdjustingCareer(row: EmployeeRow, units: Record<PlanId,
   const current = readPlanUnits(row)
   const delta = {} as Record<PlanId, number>
   PLAN_IDS.forEach((p) => { delta[p] = (Number(units[p]) || 0) - (Number(current[p]) || 0) })
-  return withCareerUnits(withPlanUnits(row, units), delta)
+  const next = withCareerUnits(withPlanUnits(row, units), delta)
+  // Abwickler-Zuordnungen folgen den korrigierten Einheiten, nicht den ursprünglichen Buchungen.
+  if (next.vbByAbwickler) next.vbByAbwickler = followUnits(next.vbByAbwickler, current.investmentVb, Number(units.investmentVb) || 0)
+  if (next.creditByAbwickler) next.creditByAbwickler = followUnits(next.creditByAbwickler, current.credit, Number(units.credit) || 0)
+  return next
+}
+
+/** Zuordnung im selben Verhältnis wie die Einheiten ändern (`before` -> `after`), nie mehr als vorhanden. */
+function followUnits(map: Record<string, number>, before: number, after: number): Record<string, number> {
+  const sum = Object.values(map).reduce((s, n) => s + (Number(n) || 0), 0)
+  if (sum <= 0 || (after === before && sum <= after)) return map
+  const assigned = before > 0 ? (Math.min(sum, before) / before) * after : Math.min(sum, after)
+  const factor = Math.max(0, assigned) / sum
+  return Object.fromEntries(Object.entries(map).map(([k, n]) => [k, Math.round((Number(n) || 0) * factor * 100) / 100]))
 }
 
 /** Buchung (EH-Rechner) auf eine Zeile anwenden: Einheiten je Plan addieren, `ist` nachziehen und
- * VB-Einheiten dem Abwickler zuschreiben. Mutiert `row` nicht. */
-export function applyUnitDelta(row: EmployeeRow, delta: Record<PlanId, number>, abwickler?: string): EmployeeRow {
+ * VB- bzw. Credit-Einheiten dem jeweiligen Abwickler zuschreiben. Mutiert `row` nicht. */
+export function applyUnitDelta(row: EmployeeRow, delta: Record<PlanId, number>, abwickler?: string, creditAbwickler?: string): EmployeeRow {
   const current = readPlanUnits(row)
   const next = {} as Record<PlanId, number>
   PLAN_IDS.forEach((p) => { next[p] = (Number(current[p]) || 0) + (Number(delta[p]) || 0) })
   const base = withCareerUnits(withPlanUnits(row, next), delta)
+  const assign = (map: Record<string, number> | undefined, name: string, units: number) =>
+    ({ ...(map ?? {}), [name]: (Number(map?.[name]) || 0) + units })
   const vbDelta = Number(delta.investmentVb) || 0
-  if (!abwickler || vbDelta <= 0) return base
-  const vb = { ...(row.vbByAbwickler ?? {}) }
-  vb[abwickler] = (Number(vb[abwickler]) || 0) + vbDelta
-  return { ...base, vbByAbwickler: vb }
+  if (abwickler && vbDelta > 0) base.vbByAbwickler = assign(row.vbByAbwickler, abwickler, vbDelta)
+  const creditDelta = Number(delta.credit) || 0
+  if (creditAbwickler && creditDelta > 0) base.creditByAbwickler = assign(row.creditByAbwickler, creditAbwickler, creditDelta)
+  return base
 }
 
 /** Wie eine Buchung in die Cloud geschrieben wird, ohne gleichzeitige Buchungen anderer zu überschreiben:
@@ -95,7 +110,7 @@ export interface UnitBookingOps {
   absolute: Record<string, unknown>
 }
 
-export function unitBookingOps(row: EmployeeRow, delta: Record<PlanId, number>, abwickler?: string): UnitBookingOps {
+export function unitBookingOps(row: EmployeeRow, delta: Record<PlanId, number>, abwickler?: string, creditAbwickler?: string): UnitBookingOps {
   const increments: UnitBookingOps["increments"] = []
   const absolute: Record<string, unknown> = {}
   const added = PLAN_IDS.reduce((s, p) => s + (Number(delta[p]) || 0), 0)
@@ -118,10 +133,12 @@ export function unitBookingOps(row: EmployeeRow, delta: Record<PlanId, number>, 
   }
   const vbDelta = Number(delta.investmentVb) || 0
   if (abwickler && vbDelta > 0) increments.push({ path: ["vbByAbwickler", abwickler], by: vbDelta })
+  const creditDelta = Number(delta.credit) || 0
+  if (creditAbwickler && creditDelta > 0) increments.push({ path: ["creditByAbwickler", creditAbwickler], by: creditDelta })
   return { increments, absolute }
 }
 
-export type EarningKind = "eigen" | "differenz" | "gleichstand"
+export type EarningKind = "eigen" | "differenz" | "gleichstand" | "abwicklung"
 
 export interface PlanEarning {
   units: number
@@ -185,6 +202,12 @@ const TIE_BONUS: Record<PlanId, number> = {
   realestate: 0.1,
 }
 
+/** Ab diesem Umsatzmonat bekommt der zugewiesene Abwickler eine fixe Vergütung je Einheit, zusätzlich zur
+ * normalen Führungsdifferenz. Frühere Monate rechnen wie damals (nur Investment, Satzdifferenz). */
+const ABWICKLUNG_AB = "2026-12"
+/** € je Einheit. Investment: 6,50 − 4,00. Credit: Abwickler-Stufe 1 (5,50 − 4,50), Georg und Sandro. */
+const ABWICKLER_FEE: Partial<Record<PlanId, number>> = { investmentVb: 2.5, credit: 1 }
+
 /**
  * Berechnet für jede Person in `merged` die Vergütung je Karriereplan: eigene
  * Produktion zum eigenen Stufensatz, plus Differenzvergütung entlang der
@@ -192,8 +215,11 @@ const TIE_BONUS: Record<PlanId, number> = {
  */
 export function computeEarnings(
   merged: MergedRow[],
-  planRates: Record<PlanId, Record<string, number>>
+  planRates: Record<PlanId, Record<string, number>>,
+  /** Umsatzmonat "YYYY-MM"; ohne Angabe gelten die aktuellen Regeln. */
+  month?: string
 ): Map<string, EmployeeEarnings> {
+  const fixedFee = !month || month >= ABWICKLUNG_AB
   const byName = new Map<string, MergedRow>()
   merged.forEach((r) => byName.set(r.name, r))
 
@@ -267,8 +293,10 @@ export function computeEarnings(
       // erreichten Satz. Der Rest läuft wie bisher komplett über die Kette.
       const assigned: [string, number][] = []
       let assignedSum = 0
-      if (planId === "investmentVb" && producer.vbByAbwickler) {
-        for (const [abw, n] of Object.entries(producer.vbByAbwickler)) {
+      const assignment = planId === "investmentVb" ? producer.vbByAbwickler
+        : planId === "credit" && fixedFee ? producer.creditByAbwickler : undefined
+      if (assignment) {
+        for (const [abw, n] of Object.entries(assignment)) {
           const take = Math.min(Number(n) || 0, u - assignedSum)
           if (take > 0 && byName.has(abw)) {
             assigned.push([abw, take])
@@ -317,12 +345,13 @@ export function computeEarnings(
           if (!manager) break
           depth++
 
-          // Zugewiesene VB-Einheiten: Abwickler-Kandidaten bekommen nichts aus
-          // der Kette, der gewählte Abwickler wird unten explizit bedient.
+          // Zugewiesene VB-Einheiten: Abwickler-Kandidaten bekommen keine Differenz
+          // aus der Kette (der gewählte Abwickler wird unten explizit bedient), den
+          // Gleichstand-Bonus als obere Führungskraft aber sehr wohl.
           const skipManager = abwickler !== null && skip.has(manager.name)
-          if (isLeadRole(manager.role) && !skipManager) {
+          if (isLeadRole(manager.role)) {
             const rA = sbGetPlanRate(planRates, planStageOf(manager, planId), planId)
-            if (rA > c) {
+            if (rA > c && !skipManager) {
               creditDiff(manager.name, rA)
               c = rA
               tieUsedAtLevel = false
@@ -334,7 +363,7 @@ export function computeEarnings(
               openBonus += tieBonus
               tieUsedAtLevel = true
             }
-            belowRate = rA
+            if (!skipManager || rA === c) belowRate = rA
           }
           if (isLeadRole(manager.role) && !skipManager) fromName = manager.name
           managerName = manager.managerName
@@ -349,6 +378,12 @@ export function computeEarnings(
         }
       }
 
+      if (fixedFee) {
+        // Führungskette läuft unabhängig von der Abwicklung über alle Einheiten; die Abwicklung kommt obendrauf.
+        segments.forEach((seg) => runChain(seg.units, null, seg.rate))
+        assigned.forEach(([abw, n]) => credit(abw, planId, "abwicklung", n, ABWICKLER_FEE[planId] ?? 0, producer.name))
+        return
+      }
       segments.forEach((seg) => {
         assigned.forEach(([abw, n]) => runChain(n * seg.share, abw, seg.rate))
         if (u - assignedSum > 0) runChain((u - assignedSum) * seg.share, null, seg.rate)

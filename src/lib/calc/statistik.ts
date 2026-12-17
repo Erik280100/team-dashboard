@@ -144,7 +144,7 @@ export function employeeMatrix(snapshots: MonthSnapshot[]): EmployeeSeries[] {
   const perMonth = ordered.map((snap) => {
     const roster = sbRoster(snap.orgChart.tree)
     const merged = mergeRosterWithRows(roster, snap.rows)
-    const earnings = computeEarnings(merged, snap.orgChart.planRates)
+    const earnings = computeEarnings(merged, snap.orgChart.planRates, snap.month)
     merged.forEach((m) => names.add(m.name))
     return { snap, merged, earnings }
   })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  computeEarnings, readPlanUnits, sumPlanUnits, withPlanUnits,
+  computeEarnings, readPlanUnits, sumPlanUnits, withPlanUnits, withUnitsAdjustingCareer,
 } from "../../src/lib/calc/verguetung"
 import { DEFAULT_PLAN_RATES, PLAN_IDS, type PlanId } from "../../src/lib/calc/struktur"
 import type { MergedRow } from "../../src/lib/calc/team"
@@ -288,13 +288,21 @@ describe("VB-Abwickler-Zuweisung (investmentVb)", () => {
   ]
 
   it("ohne Zuweisung läuft die Kette wie bisher (Sandro, dann Georg)", () => {
-    const m = computeEarnings(mk(), rates)
+    const m = computeEarnings(mk(), rates, "2026-11")
     expect(m.get("Sandro Test")!.diff.investmentVb.amount).toBe(50)
     expect(m.get("Georg Kögerl")!.diff.investmentVb.amount).toBe(2) // nur Gleichstand-Bonus: 10 × 0,20 (Tarif mit Abwickler)
   })
 
+  it("Abwickler direkt darüber auf gleichem Satz: Gleichstand-Bonus auch für zugewiesene Einheiten", () => {
+    const m = computeEarnings([
+      row("Georg Kögerl", "Geschäftsstellenleiter", null),
+      { ...row("Erik", "Geschäftsstellenleiter", "Georg Kögerl", { investmentVb: 100 }), vbByAbwickler: { "Georg Kögerl": 100 } },
+    ], rates, "2026-11")
+    expect(m.get("Georg Kögerl")!.diff.investmentVb.amount).toBeCloseTo(20) // 100 × 0,20
+  })
+
   it("zugewiesener Abwickler bekommt die Differenz, der andere nichts", () => {
-    const m = computeEarnings(mk({ "Georg Kögerl": 10 }), rates)
+    const m = computeEarnings(mk({ "Georg Kögerl": 10 }), rates, "2026-11")
     expect(m.get("Georg Kögerl")!.diff.investmentVb.amount).toBe(50)
     expect(m.get("Sandro Test")!.diff.investmentVb.amount).toBe(0)
   })
@@ -342,5 +350,54 @@ describe("Gleichstand-Bonus: Abzug und direkter Parallelstand", () => {
     ], RATES)
     expect(insuranceOf(e, "GSL B").total).toBe(0)
     expect(insuranceOf(e, "Direktor").total).toBeCloseTo(2.5)
+  })
+})
+
+describe("Abwicklervergütung ab Dezember 2026", () => {
+  const mk = () => [
+    row("Georg Kögerl", "Geschäftsstellenleiter", null),
+    {
+      ...row("Erik", "Geschäftsstellenleiter", "Georg Kögerl", { investmentVb: 100, credit: 10 }),
+      vbByAbwickler: { "Georg Kögerl": 100 }, creditByAbwickler: { "Georg Kögerl": 10 },
+    },
+  ]
+
+  it("Investment 2,50 € bzw. Credit 1,00 € je Einheit plus Gleichstand-Bonus", () => {
+    const g = computeEarnings(mk(), RATES, "2026-12").get("Georg Kögerl")!
+    expect(g.diff.investmentVb.amount).toBeCloseTo(100 * 2.5 + 100 * 0.2)
+    expect(g.diff.credit.amount).toBeCloseTo(10 * 1 + 10 * 0.2)
+  })
+
+  it("frühere Monate bleiben ohne fixe Abwicklervergütung", () => {
+    const g = computeEarnings(mk(), RATES, "2026-11").get("Georg Kögerl")!
+    expect(g.diff.credit.amount).toBeCloseTo(10 * 0.2)
+    expect(g.diff.investmentVb.amount).toBeCloseTo(100 * 0.2)
+  })
+
+  it("Führungsdifferenz bleibt dem Abwickler zusätzlich erhalten", () => {
+    const g = computeEarnings([
+      row("Georg Kögerl", "Geschäftsstellenleiter", null),
+      { ...row("FT", "FT1", "Georg Kögerl", { credit: 10 }), creditByAbwickler: { "Georg Kögerl": 10 } },
+    ], RATES, "2026-12").get("Georg Kögerl")!
+    expect(g.diff.credit.amount).toBeCloseTo(10 * (3.5 - 1) + 10 * 1)
+  })
+})
+
+describe("Korrektur der Einheiten zieht die Abwickler-Zuordnung mit", () => {
+  const units = (investmentVb: number) => ({ insurance: 0, investment: 0, investmentVb, credit: 0, realestate: 0 })
+  const booked = (vb: number, assigned: number) =>
+    ({ name: "Erik", soll: 0, ist: vb, ehByPlan: units(vb), vbByAbwickler: { Georg: assigned } })
+
+  it("dreimal gebucht und auf einmal korrigiert", () => {
+    expect(withUnitsAdjustingCareer(booked(300, 300), units(100)).vbByAbwickler).toEqual({ Georg: 100 })
+  })
+  it("nach oben korrigiert", () => {
+    expect(withUnitsAdjustingCareer(booked(100, 100), units(120)).vbByAbwickler).toEqual({ Georg: 120 })
+  })
+  it("auf 0 korrigiert", () => {
+    expect(withUnitsAdjustingCareer(booked(100, 100), units(0)).vbByAbwickler).toEqual({ Georg: 0 })
+  })
+  it("teilweise zugeordnet: Anteil bleibt gleich", () => {
+    expect(withUnitsAdjustingCareer(booked(100, 50), units(10)).vbByAbwickler).toEqual({ Georg: 5 })
   })
 })

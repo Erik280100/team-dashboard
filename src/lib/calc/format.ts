@@ -31,6 +31,8 @@ export interface EmployeeRow {
    * Buchen im EH-Rechner einem bestimmten Abwickler zugewiesen wurde. Der Rest
    * (ohne Zuweisung) läuft wie bisher über die Vorgesetztenkette. */
   vbByAbwickler?: Record<string, number>
+  /** Anteil von ehByPlan.credit je Abwickler (Name → Einheiten). */
+  creditByAbwickler?: Record<string, number>
   /** Kumulierte Einheiten je Karriereplan für die Trainee-Stufen (investment inkl. VB, credit, realestate) —
    * wird beim Monatsabschluss NICHT zurückgesetzt, siehe planStufen.ts. */
   careerUnits?: CareerUnits

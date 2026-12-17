@@ -126,6 +126,7 @@ export function mergeRosterWithRows(roster: RosterEntry[], rows: EmployeeRow[]):
       ist: Number(row?.ist) || 0,
       ehByPlan: row?.ehByPlan,
       vbByAbwickler: row?.vbByAbwickler,
+      creditByAbwickler: row?.creditByAbwickler,
       careerUnits: row?.careerUnits,
       bonus: Number(row?.bonus) || 0,
       monthStats: row?.monthStats,

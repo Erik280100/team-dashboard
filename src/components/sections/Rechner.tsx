@@ -38,7 +38,7 @@ export function Rechner({
   canSeePension: boolean
   /** Fondssparer und Vermögensverwaltung im Renditerechner nur für Admins. */
   isAdmin?: boolean
-  onApplyUnits: (name: string, units: Record<PlanId, number>, abwickler?: string, sales?: UmsatzDraft[]) => void
+  onApplyUnits: (name: string, units: Record<PlanId, number>, abwickler?: string, sales?: UmsatzDraft[], creditAbwickler?: string) => void
 }) {
   const [tab, setTab] = useState<RechnerTab>("eh")
   const visibleTabs = TABS.filter((t) => t.id !== "pension" || canSeePension)

@@ -397,11 +397,11 @@ function AppShell({ auth }: { auth: UseAuthResult }) {
   /** Bucht Einheiten (je Karriereplan) additiv auf einen Mitarbeiter — siehe
    * "Übernehmen"-Button im EH-Rechner. Legt bei Bedarf eine neue Zeile in
    * dashboard.rows an, analog zu Team.tsx commitField/commitPlanUnits. */
-  function applyUnitsToEmployee(name: string, delta: Record<PlanId, number>, abwickler?: string, sales: UmsatzDraft[] = []) {
+  function applyUnitsToEmployee(name: string, delta: Record<PlanId, number>, abwickler?: string, sales: UmsatzDraft[] = [], creditAbwickler?: string) {
     if (!merged.some((m) => m.name === name)) return
     // VB-Einheiten (Plan "investmentVb") gehen an den gewählten Abwickler. In der Cloud wird atomar
     // hochgezählt, damit gleichzeitige Buchungen auf dieselbe Person nicht überschrieben werden.
-    dashboard.bookUnits(name, delta, abwickler)
+    dashboard.bookUnits(name, delta, abwickler, creditAbwickler)
     umsaetze.addEntries(name, sales)
     announceCelebration(name)
   }

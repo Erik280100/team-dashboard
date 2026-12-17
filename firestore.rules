@@ -85,6 +85,7 @@ service cloud.firestore {
         && num(d.get('bonus', 0))
         && validCareerUnits(d) && validEhByPlan(d)
         && d.get('vbByAbwickler', {}) is map
+        && d.get('creditByAbwickler', {}) is map
         && (!('joinDate' in d) || (d.joinDate is string && d.joinDate.size() <= 10))
         && d.get('isNew', false) is bool;
     }
