@@ -217,6 +217,25 @@ async function disableAccount(employeeId: string): Promise<boolean> {
   return true
 }
 
+/**
+ * Konto endgültig löschen (Auth-User, users/{uid}, employees/{id}/private/account); false, wenn keins verknüpft ist.
+ * Die Mitarbeiterdaten selbst (Ist-Werte, Archiv, Finanzierungen) bleiben erhalten.
+ */
+async function deleteAccount(employeeId: string): Promise<boolean> {
+  const uid = (await accountRef(employeeId).get()).get("uid") as string | null | undefined
+  if (!uid) return false
+  const auth = getAuth()
+  try {
+    await auth.revokeRefreshTokens(uid)
+    await auth.deleteUser(uid)
+  } catch (err) {
+    if (errorCode(err) !== "auth/user-not-found") throw err
+  }
+  await db.doc(`users/${uid}`).delete()
+  await accountRef(employeeId).delete()
+  return true
+}
+
 /** Konto sperren (Admin). */
 export const disableUser = onCall(async (req) => {
   requireAdmin(req.auth?.token)
@@ -227,7 +246,7 @@ export const disableUser = onCall(async (req) => {
 
 /**
  * Strukturbaum geändert -> employees/{id} (name, role, managerId, ancestors) nachziehen,
- * fehlende Mitarbeiter anlegen, entfernte deaktivieren (Daten bleiben, der Login wird gesperrt; Wiederfreigabe: inviteUser mit resetPassword),
+ * fehlende Mitarbeiter anlegen, entfernte deaktivieren (Daten bleiben, das Konto wird gelöscht; neu anlegen über createAccount/inviteUser),
  * ancestors der Finanzierungsfälle aktualisieren. Geschrieben wird nur, was sich wirklich geändert hat
  * (jede Änderung an einem Mitarbeiter-Dokument kostet bei jedem offenen Dashboard einen Lesezugriff).
  */
@@ -287,15 +306,15 @@ export const onStructureChange = onDocumentWritten({ document: "org/structure", 
   batches.push(batch)
   for (const b of batches) await b.commit()
 
-  // Entfernte Personen verlieren auch den Login (die Regeln sperren sie über active=false ohnehin sofort).
+  // Entfernte Personen verlieren ihr Konto (die Regeln sperren sie über active=false ohnehin sofort).
   // Admin-Konten bleiben unberührt, damit ein versehentliches Umhängen im Baum nicht alle aussperrt.
   for (const id of removed) {
     try {
       const uid = (await accountRef(id).get()).get("uid") as string | undefined
       if (uid && (await getAuth().getUser(uid)).customClaims?.role === "admin") continue
-      await disableAccount(id)
+      await deleteAccount(id)
     } catch (err) {
-      console.error(`Login von ${id} konnte nicht gesperrt werden`, err)
+      console.error(`Konto von ${id} konnte nicht gelöscht werden`, err)
     }
   }
 })

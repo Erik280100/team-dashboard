@@ -172,7 +172,8 @@ async function flow() {
     children: [{ id: NEW, name: "Angreifer", role: "FT 1", children: [] }], notes: {}, conns: [] }))) === "functions/failed-precondition")
   check("Führungskraft entfernt die Person", (await code(() => httpsCallable(lead.fns, "updateSubtree")({ children, notes: {}, conns: [] }))) === "erlaubt")
   check("Mitarbeiter-Dokument wird inaktiv", await waitFor(async () => (await getDoc(doc(lead.db, "employees", NEW))).get("active") === false))
-  check("Login der entfernten Person wird gesperrt", await waitFor(async () => (await code(() => signInWithEmailAndPassword(auth, `${NEW}@example.test`, "MeinNeuesPasswort1"))).includes("user-disabled")))
+  check("Konto der entfernten Person wird gelöscht (Login nicht mehr möglich)", await waitFor(async () => /user-not-found|invalid-credential/.test(await code(() => signInWithEmailAndPassword(auth, `${NEW}@example.test`, "MeinNeuesPasswort1")))))
+  check("Kontodaten der entfernten Person sind weg", await waitFor(async () => { const a = await login("boss"); try { return !(await getDoc(doc(a.db, "employees", NEW, "private", "account"))).exists() } finally { await a.close() } }))
   check("entfernte ID bleibt für Mitarbeiter gesperrt (kein Übernehmen)", (await code(() => httpsCallable(member.fns, "updateSubtree")({
     children: [{ id: NEW, name: "Angreifer", role: "FT 1", children: [] }], notes: {}, conns: [] }))) === "functions/failed-precondition")
   await member.close(); await lead.close(); await terminate(db); await deleteApp(app)

@@ -570,7 +570,9 @@ export function StrukturBaum({
     const n = sbFind(doc.tree, id)
     if (!n) return
     const cnt = sbAll(n).length - 1
-    const msg = cnt ? `"${n.name}" und ${cnt} untergeordnete Person${cnt === 1 ? "" : "en"} löschen?` : `"${n.name}" löschen?`
+    const msg = cnt
+      ? `"${n.name}" und ${cnt} untergeordnete Person${cnt === 1 ? "" : "en"} löschen? Die Logins ${cnt === 1 ? "beider" : "aller"} Personen werden ebenfalls gelöscht.`
+      : `"${n.name}" löschen? Das Login wird ebenfalls gelöscht.`
     if (!(await confirm(msg))) return
     const next = deepClone(doc.tree)
     removeNode(next, id)
